@@ -58,11 +58,39 @@ function Performance({metrics,loading,onBack}){
  {loading?<div className="panel">Loading performance…</div>:metrics?<div className="metrics-grid">{values.map(([label,value])=><article className="panel metric" key={label}><span>{label}</span><strong>{number(value)}</strong></article>)}</div>:<div className="panel">No performance data available.</div>}
  </section>;
 }
+function ReadyReceipts({onBack,onError,preferredId}){
+ const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[detail,setDetail]=useState(null),[loading,setLoading]=useState(true);
+ useEffect(()=>{
+  let cancelled=false;
+  api('/ready-receipts').then(data=>{if(!cancelled){setRows(data);setSelected(data.some(r=>r.order_id===preferredId)?preferredId:data[0]?.order_id??null);}}).catch(e=>{if(!cancelled)onError(e);}).finally(()=>{if(!cancelled)setLoading(false);});
+  return ()=>{cancelled=true;};
+ },[preferredId]);
+ useEffect(()=>{
+  if(selected===null)return;
+  let cancelled=false;setDetail(null);
+  api('/ready-receipts/'+selected).then(data=>{if(!cancelled)setDetail(data);}).catch(e=>{if(!cancelled)onError(e);});
+  return ()=>{cancelled=true;};
+ },[selected]);
+ const money=value=>'CAD $'+value;
+ const base='/api/employee/ready-receipts/'+selected;
+ return <section className="receipts-view"><button className="back" onClick={onBack}>← Home</button><h1>Ready orders & invoices</h1><p>Email previews only. No messages are sent and no payments are collected.</p>
+ {loading?<div className="panel">Loading receipts…</div>:rows.length===0?<div className="panel">Finish a picking order to generate its email and invoice.</div>:
+ <div className="receipts-layout"><aside className="panel receipt-list"><h2>Ready orders</h2>{rows.map(row=><button key={row.order_id} className={row.order_id===selected?'receipt-selected':''} onClick={()=>setSelected(row.order_id)}><strong>{row.order_number}</strong><small>{row.customer_name} · {money(row.final_subtotal)}</small></button>)}</aside>
+ {detail?<div className="receipt-content">
+  <section className="panel receipt-invoice"><div className="receipt-head"><div><span className="active-label">Pickup invoice</span><h2>{detail.invoice.invoice_number}</h2><p>{detail.invoice.order_number} · {detail.invoice.customer_name}</p></div><a className="primary download-link" href={base+'/invoice'}>Download PDF</a></div>
+  <p>{detail.invoice.pickup_time}</p>
+  <div className="receipt-lines">{detail.invoice.rows.map((row,index)=><div className="receipt-line" key={index}><div><strong>{row.product_name}</strong><small>{row.kind==='SUBSTITUTED'?'Substitute for '+row.replaces:row.kind==='UNAVAILABLE'?'Unavailable — not charged':'Picked'} · Qty {row.quantity}{row.unit_price!==null?' · '+money(row.unit_price)+' each':''}</small></div><strong>{money(row.line_total)}</strong></div>)}</div>
+  <div className="receipt-total"><span>Original estimated subtotal</span><strong>{money(detail.invoice.estimated_subtotal)}</strong></div><div className="receipt-total final"><span>Final merchandise subtotal</span><strong>{money(detail.invoice.final_subtotal)}</strong></div><p>Prototype invoice · Taxes not calculated · Payment not collected</p></section>
+  <section className="panel email-preview"><div className="receipt-head"><div><span className="active-label">Not sent</span><h2>Email preview</h2></div><a className="outline download-link" href={base+'/email'}>Download email (.eml)</a></div><p><strong>To:</strong> {detail.email.to||'No email address'}</p><p><strong>Subject:</strong> {detail.email.subject}</p><div className="email-body">{detail.email.body}</div></section>
+ </div>:<div className="panel">Loading selected receipt…</div>}</div>}
+ </section>;
+}
 function App(){
  const [me,setMe]=useState(null),[loading,setLoading]=useState(true),[view,setView]=useState('home');
  const [username,setUsername]=useState(''),[password,setPassword]=useState('');
  const [queue,setQueue]=useState(initialQueue),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [feedback,setFeedback]=useState('');
+ const [preferredReceipt,setPreferredReceipt]=useState(null);
  const [metrics,setMetrics]=useState(null),[metricsLoading,setMetricsLoading]=useState(false);
  const [showPassword,setShowPassword]=useState(false),[lastUpdated,setLastUpdated]=useState('');
  const requestVersion=useRef(0), mutation=useRef(false);
@@ -95,6 +123,7 @@ function App(){
   try{const result=await api(path,'POST',payload);await refresh();
    if(result?.pick_status==='UNAVAILABLE')setFeedback(result.remaining_quantity+' units marked unavailable.');
    else if(result?.pick_status==='SUBSTITUTED')setFeedback('Substitute picked successfully.');
+   else if(result?.status==='READY'){setPreferredReceipt(result.order_ids?.[0]??result.order_id);setView('receipts');}
   }
   catch(e){if(e.status===401)expire();else{setError(e.message);await refresh();}}
   finally{mutation.current=false;setBusy(false);}
@@ -108,7 +137,8 @@ function App(){
  return <div className="app"><header className="header"><div className="brand"><span className="brand-mark">✓</span>smartpick.</div>{me&&<div className="header-right"><span className="user">{me.username}</span><button className="outline" disabled={busy} onClick={logout}>Log out ↗</button></div>}</header>
  <main>
  {loading?<div className="panel">Loading session…</div>:!me?<form className="login panel" onSubmit={login}><h1>Employee sign in</h1><p>Enter your employee credentials.</p><label>Username<input required value={username} autoComplete="username" onChange={e=>setUsername(e.target.value)}/></label><label>Password<div className="password"><input required type={showPassword?'text':'password'} value={password} autoComplete="current-password" onChange={e=>setPassword(e.target.value)}/><button type="button" onClick={()=>setShowPassword(v=>!v)}>{showPassword?'Hide':'Show'}</button></div></label>{error&&<div role="alert" className="error">{error}</div>}<button className="primary" disabled={busy}>{busy?'Signing in…':'Sign in →'}</button></form>:
- view==='home'?<section className="home"><div className="welcome"><h1>Hello, {me.username}.</h1><p>Start picking when you're ready.</p></div><div className="panel"><h2>Picking workspace</h2><p>View orders in pickup-time priority.</p>{error&&<div role="alert" className="error">{error}</div>}<div className="home-actions"><button className="primary" onClick={()=>{setView('queue');setError('')}}>Start Picking →</button><button className="outline" onClick={()=>{setView('performance');setError('')}}>My Performance</button></div></div></section>:
+ view==='home'?<section className="home"><div className="welcome"><h1>Hello, {me.username}.</h1><p>Start picking when you're ready.</p></div><div className="panel"><h2>Picking workspace</h2><p>View orders in pickup-time priority.</p>{error&&<div role="alert" className="error">{error}</div>}<div className="home-actions"><button className="primary" onClick={()=>{setView('queue');setError('')}}>Start Picking →</button><button className="outline" onClick={()=>{setView('performance');setError('')}}>My Performance</button><button className="outline" onClick={()=>{setPreferredReceipt(null);setView('receipts');setError('')}}>Ready orders &amp; invoices</button></div></div></section>:
+ view==='receipts'?<>{error&&<div role="alert" className="error">{error}</div>}<ReadyReceipts preferredId={preferredReceipt} onBack={()=>{setView('home');setError('')}} onError={e=>{if(e.status===401)expire();else setError(e.message);}}/></>:
  view==='performance'?<>{error&&<div className="error" role="alert">{error}</div>}<Performance metrics={metrics} loading={metricsLoading} onBack={()=>setView('home')}/></>:
  <section className="queue"><div className="heading"><div><button className="back" onClick={()=>setView('home')}>← Home</button><h1>Picking queue</h1><p>Earliest pickup first. Two consecutive small orders may be picked as a batch.</p></div><div className="live"><span/> Auto-refresh every 2s{lastUpdated&&<small>Updated {lastUpdated}</small>}</div></div>
  {error&&<div className="error" role="alert">{error}</div>}
@@ -122,6 +152,7 @@ function App(){
  </main><footer>SmartPick · Employee operations</footer></div>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
+
 
 
 

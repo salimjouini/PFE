@@ -51,3 +51,16 @@ Stop the employee service before applying `batch_performance.sql` after the prev
 - The server rejects overshoots and stale quantity/product confirmations. A partially collected line stays pinned until complete or unavailable. A batch can finish only when all its lines have outcomes.
 - My Performance shows the signed-in employee's completed orders, picking sessions, units collected, substituted units, unavailable units, units/hour and average minutes/order; shared batch time is counted once. The figures include only finished picking sessions and use elapsed time, including pauses. Orders closed before item-level tracking have no reliable item-level history.
 - No barcode scanning, GPS, stock/price reconciliation or customer approval. Real simultaneous PostgreSQL connections and Vite build still need local verification.
+
+
+
+## Sprint 07 — Pickup email previews and invoices
+
+Run `ready_receipts.sql` in Neon after the earlier migrations. Install the updated requirements (ReportLab and tzdata). Finish a new picking order or batch to generate one immutable receipt per customer order in the same transaction as READY. The employee is taken to Ready orders & invoices, also accessible from the home screen. Older orders finished before this migration do not get automatic retroactive receipts.
+
+- Order number SP-000001 and invoice number INV-000001 are derived from the database ID; the order number appears in the customer checkout confirmation.
+- Each collected original unit uses its locked order price. Each successfully substituted unit uses the substitute's current catalogue price when the order becomes READY, or the existing deterministic demo price if none is configured. Missing units are listed and not charged. All amounts are CAD decimal strings.
+- The generated PDF and .eml email draft are downloadable by the assigned authenticated employee. The email includes the pickup window, order number, item changes, final subtotal and attached PDF.
+- Preview only: **no SMTP and no actual email delivery**. No payment, tax calculation, inventory reconciliation or customer approval. This is a prototype invoice/merchandise subtotal, not a paid fiscal invoice.
+- Only newly finished orders get snapshots; catalogue price changes after completion do not change existing receipts.
+- Tests: `python -m unittest services.employees.test_receipts`.

@@ -2,6 +2,7 @@ import os
 import json
 from pathlib import Path
 from dotenv import load_dotenv
+from .receipts import save_snapshot
 from .routing import START_NODE, node_for, select_next, rank_substitutes
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
@@ -128,6 +129,8 @@ def finish(employee_id, order_id):
             finished = cur.fetchall()
             if not finished:
                 raise PickConflict("Only the assigned employee can finish a batch with no pending items.")
+            for row in finished:
+                save_snapshot(cur, row["id"])
     return {"order_id": order_id, "order_ids": [o["id"] for o in finished], "status": "READY"}
 
 
@@ -272,3 +275,28 @@ def performance(employee_id):
     return {**row, "elapsed_seconds": seconds,
             "units_per_hour": round(units * 3600 / seconds, 1) if seconds > 0 else None,
             "average_minutes_per_order": round(seconds / 60 / orders, 1) if orders else None}
+
+
+def list_ready_receipts(employee_id):
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT r.order_id, r.snapshot->>'order_number' AS order_number,
+                       r.snapshot->>'invoice_number' AS invoice_number,
+                       r.snapshot->>'customer_name' AS customer_name,
+                       r.snapshot->>'final_subtotal' AS final_subtotal, r.created_at
+                FROM public.ready_order_receipts r JOIN public.orders o ON o.id=r.order_id
+                WHERE o.employee_id=%s ORDER BY r.created_at DESC,r.order_id DESC LIMIT 50
+            """, (employee_id,))
+            return cur.fetchall()
+
+def ready_receipt(employee_id, order_id):
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT r.snapshot FROM public.ready_order_receipts r
+                JOIN public.orders o ON o.id=r.order_id
+                WHERE o.employee_id=%s AND r.order_id=%s
+            """, (employee_id, order_id))
+            row = cur.fetchone()
+            return row["snapshot"] if row else None
