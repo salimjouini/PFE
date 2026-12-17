@@ -14,6 +14,7 @@ class FakeCursor:
     def execute(self,query,params=()):
         self.queries.append((" ".join(query.split()),params))
     def fetchone(self): return next(self.responses)
+    def fetchall(self): return next(self.responses)
 
 class FakeConnection:
     def __init__(self,responses):
@@ -25,15 +26,15 @@ class FakeConnection:
 
 class PickingTests(unittest.TestCase):
     def test_first_order_claim_and_lock(self):
-        conn=FakeConnection([None,{"id":3},{"id":3}])
+        conn=FakeConnection([None,[{"id":3,"item_count":12}],[{"id":3}]])
         with patch("services.employees.db.connect",return_value=conn):
             self.assertEqual(db.claim(2,3)["status"],"PICKING")
         self.assertTrue(conn.committed)
         self.assertIn("pg_advisory_xact_lock",conn.cur.queries[0][0])
         self.assertIn("ORDER BY pickup_time ASC NULLS LAST",conn.cur.queries[2][0])
-        self.assertIn("WHERE id = %s AND status = 'PENDING'",conn.cur.queries[3][0])
+        self.assertIn("WHERE id = ANY(%s) AND status = 'PENDING'",conn.cur.queries[3][0])
     def test_no_skipping(self):
-        conn=FakeConnection([None,{"id":3}])
+        conn=FakeConnection([None,[{"id":3,"item_count":12}]])
         with patch("services.employees.db.connect",return_value=conn):
             with self.assertRaises(db.PickConflict):db.claim(2,4)
         self.assertTrue(conn.rolled_back)
@@ -44,11 +45,11 @@ class PickingTests(unittest.TestCase):
             with self.assertRaises(db.PickConflict):db.claim(2,3)
         self.assertTrue(conn.rolled_back)
     def test_finish_only_assigned_employee(self):
-        conn=FakeConnection([None])
+        conn=FakeConnection([[]])
         with patch("services.employees.db.connect",return_value=conn):
             with self.assertRaises(db.PickConflict):db.finish(2,3)
-        self.assertIn("employee_id = %s AND status = 'PICKING'",conn.cur.queries[1][0])
-        valid=FakeConnection([{"id":3}])
+        self.assertIn("o.employee_id = %s AND o.status = 'PICKING'",conn.cur.queries[1][0])
+        valid=FakeConnection([[{"id":3}]])
         with patch("services.employees.db.connect",return_value=valid):
             self.assertEqual(db.finish(1,3)["status"],"READY")
     def test_two_employees_auth_and_conflict(self):
@@ -77,3 +78,4 @@ class PickingTests(unittest.TestCase):
             self.assertEqual(assignments,{1:1,2:2})
             self.assertEqual(c1.post("/api/employee/logout").status_code,204)
             self.assertEqual(c1.get("/api/employee/queue").status_code,401)
+

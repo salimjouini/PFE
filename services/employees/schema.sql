@@ -8,7 +8,14 @@ CREATE INDEX IF NOT EXISTS idx_picking_queue
     WHERE status = 'PENDING';
 
 -- At most one active order per employee, even if another service writes data.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_pick_per_employee
-    ON public.orders (employee_id)
-    WHERE status = 'PICKING' AND employee_id IS NOT NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema='public' AND table_name='orders' AND column_name='picking_batch_id') THEN
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_pick_per_employee
+            ON public.orders (employee_id)
+            WHERE status = 'PICKING' AND employee_id IS NOT NULL;
+    END IF;
+END $$;
 COMMIT;
+
