@@ -67,22 +67,28 @@ def select_next(items, current_node=START_NODE):
     if not pending:
         return None
     distances, previous = dijkstra(current_node)
-    item = min(pending, key=lambda p: (
+    # A replacement belongs to the same unresolved line. Finish trying that
+    # line before nearest-neighbour may choose a different one.
+    active = next((p for p in pending if p.get("active_substitute")), None)
+    item = active or min(pending, key=lambda p: (
         STORAGE_PRIORITY[p["storage_type"]], distances[node_for(p)], p["line_id"]))
-    return {**item, **route_to(current_node, node_for(item), distances, previous)}
+    target = item.get("active_substitute") or item
+    return {**item, **route_to(current_node, node_for(target), distances, previous)}
 
 
 def token_set(name):
     return set(re.findall(r"[a-z]+|\d+", name.lower())) - {"g", "kg", "ml", "l", "pack"}
 
 
-def rank_substitutes(original, candidates, limit=3):
+def rank_substitutes(original, candidates, limit=3, current_node=None, excluded_ids=()):
     """Same category and cold-chain group; lexical similarity, then distance."""
     names = token_set(original["product_name"])
-    distances, previous = dijkstra(node_for(original))
+    current_node = current_node or node_for(original)
+    distances, previous = dijkstra(current_node)
     matches = []
     for candidate in candidates:
-        if (candidate["product_id"] == original["product_id"]
+        if (candidate["product_id"] in excluded_ids
+                or candidate["product_id"] == original["product_id"]
                 or candidate["category"] != original["category"]
                 or candidate["storage_type"] != original["storage_type"]):
             continue
@@ -91,7 +97,8 @@ def rank_substitutes(original, candidates, limit=3):
             continue
         tokens = token_set(candidate["product_name"])
         similarity = len(names & tokens) / max(1, len(names | tokens))
-        route = route_to(node_for(original), node_for(candidate), distances, previous)
+        route = route_to(current_node, node_for(candidate), distances, previous)
         matches.append(((-similarity, route["distance_m"], candidate["product_id"]),
                         {**candidate, **route, "quantity": original["quantity"]}))
     return [product for _, product in sorted(matches, key=lambda pair: pair[0])[:limit]]
+
