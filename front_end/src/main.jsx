@@ -50,7 +50,7 @@ function App(){
   e.preventDefault();setOrderError('');
   if(!selectedPickup||!pickupSlots(activePickupDay,new Date()).some(slot=>slot.value===pickupTime)){setOrderError('Choose an available pickup window.');return;}
   setSubmitting(true);
-  try{const result=await placeOrder(orderPayload(lines,customer,pickupTime));setConfirmation('Order #'+result.order_id+' · '+result.status+' · Pickup '+(activePickupDay==='today'?'Today':'Tomorrow')+', '+selectedPickup.label+' · Subtotal '+CAD.format(result.subtotal));setPickupTime('');setCart({});setCustomer({name:'',email:''});setView('confirmation');}
+  try{const result=await placeOrder(orderPayload(lines,customer,pickupTime));setConfirmation('Order '+(result.order_number||'SP-'+String(result.order_id).padStart(6,'0'))+' · '+result.status+' · Pickup '+(activePickupDay==='today'?'Today':'Tomorrow')+', '+selectedPickup.label+' · Subtotal '+CAD.format(result.subtotal));setPickupTime('');setCart({});setCustomer({name:'',email:''});setView('confirmation');}
   catch(e){setOrderError(e.message);}
   finally{setSubmitting(false);}
  }
@@ -81,3 +81,4 @@ function App(){
  </div>
 }
 createRoot(document.getElementById('root')).render(<App/>);
+

@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 from typing import Annotated
 import re
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, computed_field
 from .pickup import validate_pickup_slot
+from services.order_numbers import order_number
 
 class Customer(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
@@ -45,3 +46,9 @@ class OrderReceipt(BaseModel):
     subtotal: float
     item_count: int
     pickup_time: datetime | None = None
+
+
+    @computed_field
+    @property
+    def order_number(self) -> str:
+        return order_number(self.order_id)

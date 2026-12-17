@@ -44,6 +44,7 @@ class OrdersTest(unittest.TestCase):
             response=self.client.post("/orders",json=PAYLOAD)
             self.assertEqual(response.status_code,201)
             self.assertEqual(response.json()["order_id"],42)
+            self.assertEqual(response.json()["order_number"],"SP-000042")
             self.assertEqual(call.call_args.args[0].items[0].product_id,1)
     def test_invalid_payloads(self):
         for bad in [
@@ -92,3 +93,4 @@ class OrdersTest(unittest.TestCase):
             r=self.client.post("/orders",json=PAYLOAD)
             self.assertEqual(r.status_code,503)
             self.assertNotIn("secret",r.text)
+

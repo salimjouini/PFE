@@ -6,7 +6,7 @@ from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Request, Response, Depends
 from pydantic import BaseModel, ConfigDict, Field
-from . import db
+from . import db, receipts
 from .security import hash_password, verify_password
 
 app = FastAPI(title="SmartPick Employees and Picking Service")
@@ -107,3 +107,35 @@ def resolve_item(order_id: int, line_id: int, data: ItemResolution, employee=Dep
 @app.get("/api/employee/performance")
 def get_performance(employee=Depends(employee_session)):
     return database_action(db.performance, employee["id"])
+
+
+@app.get("/api/employee/ready-receipts")
+def list_receipts(response: Response, employee=Depends(employee_session)):
+    response.headers["Cache-Control"] = "no-store"
+    return database_action(db.list_ready_receipts, employee["id"])
+
+def own_receipt(employee, order_id):
+    snapshot = database_action(db.ready_receipt, employee["id"], order_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Receipt not found.")
+    return snapshot
+
+@app.get("/api/employee/ready-receipts/{order_id}")
+def preview_receipt(order_id: int, response: Response, employee=Depends(employee_session)):
+    response.headers["Cache-Control"] = "no-store"
+    snapshot = own_receipt(employee, order_id)
+    return {"invoice": snapshot, "email": receipts.email_preview(snapshot)}
+
+@app.get("/api/employee/ready-receipts/{order_id}/invoice")
+def download_invoice(order_id: int, employee=Depends(employee_session)):
+    snapshot = own_receipt(employee, order_id)
+    return Response(receipts.invoice_pdf(snapshot), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{snapshot["invoice_number"]}.pdf"',
+                             "Cache-Control": "no-store"})
+
+@app.get("/api/employee/ready-receipts/{order_id}/email")
+def download_email(order_id: int, employee=Depends(employee_session)):
+    snapshot = own_receipt(employee, order_id)
+    return Response(receipts.email_file(snapshot), media_type="message/rfc822",
+                    headers={"Content-Disposition": f'attachment; filename="{snapshot["order_number"]}.eml"',
+                             "Cache-Control": "no-store"})

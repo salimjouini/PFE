@@ -50,8 +50,9 @@ class PickingTests(unittest.TestCase):
             with self.assertRaises(db.PickConflict):db.finish(2,3)
         self.assertIn("o.employee_id = %s AND o.status = 'PICKING'",conn.cur.queries[1][0])
         valid=FakeConnection([[{"id":3}]])
-        with patch("services.employees.db.connect",return_value=valid):
+        with patch("services.employees.db.connect",return_value=valid), patch.object(db,"save_snapshot") as snapshot:
             self.assertEqual(db.finish(1,3)["status"],"READY")
+        snapshot.assert_called_once_with(valid.cur,3)
     def test_two_employees_auth_and_conflict(self):
         c1=TestClient(app);c2=TestClient(app)
         hashed=hash_password("demo")
@@ -78,4 +79,5 @@ class PickingTests(unittest.TestCase):
             self.assertEqual(assignments,{1:1,2:2})
             self.assertEqual(c1.post("/api/employee/logout").status_code,204)
             self.assertEqual(c1.get("/api/employee/queue").status_code,401)
+
 
