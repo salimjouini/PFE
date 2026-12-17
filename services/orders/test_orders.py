@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from unittest.mock import patch
 from decimal import Decimal
 from fastapi.testclient import TestClient
@@ -79,7 +80,7 @@ class OrdersTest(unittest.TestCase):
             self.assertTrue(con.rolled_back)
             self.assertFalse(any("INSERT" in q for q,p in con.cur.queries))
     def test_future_pickup_and_errors(self):
-        future=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()
+        future=(datetime.now(ZoneInfo('America/Toronto'))+timedelta(days=1)).replace(hour=8,minute=0,second=0,microsecond=0).isoformat()
         con=FakeConnection()
         with patch("services.orders.db.connect",return_value=con):
             receipt=create_order(OrderCreate.model_validate({**PAYLOAD,"pickup_time":future}))

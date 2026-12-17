@@ -13,6 +13,9 @@ export async function placeOrder(order) {
   const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(order)});
   if (!response.ok) {
     const body = await response.json().catch(()=>({}));
+    if(Array.isArray(body.detail)){
+      throw new Error(body.detail.map(e=>e.msg).join(' | '));
+    }
     throw new Error(typeof body.detail==='string'?body.detail:'Check your contact information and order quantities, then try again.');
   }
   return await response.json();
