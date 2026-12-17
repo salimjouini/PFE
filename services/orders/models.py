@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from .pickup import validate_pickup_slot
 
 class Customer(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
@@ -29,12 +30,7 @@ class OrderCreate(BaseModel):
     @field_validator("pickup_time")
     @classmethod
     def validate_pickup(cls, value):
-        if value is not None:
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError("Pickup time needs a timezone.")
-            if value <= datetime.now(timezone.utc):
-                raise ValueError("Pickup time must be in the future.")
-        return value
+        return validate_pickup_slot(value) if value is not None else None
 
     @model_validator(mode="after")
     def unique_items(self):

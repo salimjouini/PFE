@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {getProducts,placeOrder,checkoutAvailable} from './api.js';
 import {departments,CAD,normalizeProducts,visibleProducts,changeCart,cartLines,cartTotal,orderPayload} from './store.js';
 import './style.css';
+import {pickupSlots} from './pickup.js';
 
 const icons={'Bakery':'🥖','Pantry':'🥫','Snacks':'🍪','Beverages':'🧃','Dairy & eggs':'🥚','Meat & seafood':'🍗','Frozen foods':'❄'};
 const money=cents=>CAD.format(cents/100);
@@ -23,6 +24,13 @@ function App(){
  const [view,setView]=useState('shop');
  const [customer,setCustomer]=useState({name:'',email:''});
  const [pickupTime,setPickupTime]=useState('');
+ const [pickupDay,setPickupDay]=useState('today');
+ const [clock,setClock]=useState(()=>new Date());
+ useEffect(()=>{const id=setInterval(()=>setClock(new Date()),30000);return ()=>clearInterval(id);},[]);
+ const todaySlots=pickupSlots('today',clock);
+ const activePickupDay=pickupDay==='today'&&todaySlots.length===0?'tomorrow':pickupDay;
+ const availablePickupSlots=pickupSlots(activePickupDay,clock);
+ const selectedPickup=availablePickupSlots.find(slot=>slot.value===pickupTime);
  const [submitting,setSubmitting]=useState(false);
  const [orderError,setOrderError]=useState('');
  const [confirmation,setConfirmation]=useState('');
@@ -39,8 +47,10 @@ function App(){
  function shop(dept='All'){setCategory(dept);setPage(1);setQuery('');setView('shop');}
  function reset(){shop();setSort('default');}
  async function submit(e){
-  e.preventDefault();setSubmitting(true);setOrderError('');
-  try{const result=await placeOrder(orderPayload(lines,customer,pickupTime));setConfirmation('Order #'+result.order_id+' · '+result.status+' · Subtotal '+CAD.format(result.subtotal));setPickupTime('');setCart({});setCustomer({name:'',email:''});setView('confirmation');}
+  e.preventDefault();setOrderError('');
+  if(!selectedPickup||!pickupSlots(activePickupDay,new Date()).some(slot=>slot.value===pickupTime)){setOrderError('Choose an available pickup window.');return;}
+  setSubmitting(true);
+  try{const result=await placeOrder(orderPayload(lines,customer,pickupTime));setConfirmation('Order #'+result.order_id+' · '+result.status+' · Pickup '+(activePickupDay==='today'?'Today':'Tomorrow')+', '+selectedPickup.label+' · Subtotal '+CAD.format(result.subtotal));setPickupTime('');setCart({});setCustomer({name:'',email:''});setView('confirmation');}
   catch(e){setOrderError(e.message);}
   finally{setSubmitting(false);}
  }
@@ -64,7 +74,7 @@ function App(){
     </section>
    </>}
    {view==='cart'&&<section className="cart-page"><button className="back" onClick={()=>setView('shop')}>← Continue shopping</button><h1>Shopping cart</h1>{!lines.length?<div className="empty"><h3>Your cart is empty</h3><button className="primary" onClick={()=>shop()}>Shop groceries</button></div>:<div className="cart-layout"><div className="cart-list">{lines.map(p=><div className="cart-line" key={p.id}><ProductPhoto product={p}/><div className="line-name"><strong>{p.name}</strong><p>{money(p.priceCents)}</p><button className="back" onClick={()=>adjust(p,-p.quantity)}>Remove</button></div>{quantity(p)}<strong>{money(p.quantity*p.priceCents)}</strong></div>)}</div><aside className="summary"><h2>Order summary</h2><div><span>Subtotal ({units} items)</span><strong>{money(total)}</strong></div><p>Demo order subtotal. No online payment is collected.</p><button className="primary" onClick={()=>setView('checkout')}>Checkout →</button></aside></div>}</section>}
-   {view==='checkout'&&<section className="checkout"><button className="back" onClick={()=>setView('cart')}>← Back to cart</button><h1>Checkout</h1><form onSubmit={submit}><h2>Contact information</h2><label>Full name<input value={customer.name} onChange={e=>setCustomer({...customer,name:e.target.value})} required/></label><label>Email<input type="email" value={customer.email} onChange={e=>setCustomer({...customer,email:e.target.value})} required/></label><label>Pickup date and time (optional)<input type="datetime-local" value={pickupTime} onChange={e=>setPickupTime(e.target.value)}/></label><div className="checkout-total"><span>Estimated subtotal</span><strong>{money(total)}</strong></div><p className="status">Prototype checkout — no payment will be collected.</p>{orderError&&<p role="alert" className="status">{orderError}</p>}<button className="primary" disabled={!checkoutAvailable||!units||submitting}>{submitting?'Placing order…':'Place order'}</button></form></section>}
+   {view==='checkout'&&<section className="checkout"><button className="back" onClick={()=>setView('cart')}>← Back to cart</button><h1>Checkout</h1><form onSubmit={submit}><h2>Contact information</h2><label>Full name<input value={customer.name} onChange={e=>setCustomer({...customer,name:e.target.value})} required/></label><label>Email<input type="email" value={customer.email} onChange={e=>setCustomer({...customer,email:e.target.value})} required/></label><fieldset className="pickup-field"><legend>Pickup time</legend><div className="pickup-days"><button type="button" className={activePickupDay==='today'?'selected':''} disabled={todaySlots.length===0} aria-pressed={activePickupDay==='today'} onClick={()=>{setPickupDay('today');setPickupTime('')}}>Today</button><button type="button" className={activePickupDay==='tomorrow'?'selected':''} aria-pressed={activePickupDay==='tomorrow'} onClick={()=>{setPickupDay('tomorrow');setPickupTime('')}}>Tomorrow</button></div><label>Time window<select required value={selectedPickup?pickupTime:''} onChange={e=>setPickupTime(e.target.value)}><option value="">Choose a pickup window</option>{availablePickupSlots.map(slot=><option key={slot.value} value={slot.value}>{slot.label}</option>)}</select></label><p className="pickup-note">Montréal local time · Last pickup window 8–9 PM.</p>{todaySlots.length===0&&<p className="pickup-note">Today's pickup windows are closed.</p>}</fieldset><div className="checkout-total"><span>Estimated subtotal</span><strong>{money(total)}</strong></div><p className="status">Prototype checkout — no payment will be collected.</p>{orderError&&<p role="alert" className="status">{orderError}</p>}<button className="primary" disabled={!checkoutAvailable||!units||submitting||!selectedPickup}>{submitting?'Placing order…':'Place order'}</button></form></section>}
    {view==='confirmation'&&<section className="empty"><h1>Thank you for your order!</h1><p>{confirmation}</p><button className="primary" onClick={()=>shop()}>Continue shopping</button></section>}
   </main>
   <footer><strong>SmartPick Market</strong><span>Grocery shopping</span></footer>

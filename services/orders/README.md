@@ -35,3 +35,5 @@ SELECT * FROM order_items WHERE order_id = 1;
 ```
 
 Use the actual receipt ID in the second query.
+
+Customer checkout requires an hourly pickup window for Today or Tomorrow (Montréal local time), from 8 AM to 9 PM, with the last start at 8 PM. Only future starts are valid. Neon pickup_time stores the start instant; the displayed time window ends one hour later. The API still accepts an omitted pickup_time for legacy direct API tests. Install updated requirements to ensure tzdata is available on Windows. Capacity per window is not reserved in this prototype.
