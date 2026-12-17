@@ -119,9 +119,11 @@ PRODUCT_FIELDS = """
 def load_lines(cur, order_id):
     cur.execute(f"""
         SELECT oi.id AS line_id, oi.quantity, oi.pick_status, oi.substitute_product_id,
+               oi.attempted_product_ids, to_jsonb(s) AS active_substitute,
                {PRODUCT_FIELDS}
         FROM public.order_items oi
         JOIN public.simulated_grocery_products p ON p.product_id = oi.product_id
+        LEFT JOIN public.simulated_grocery_products s ON s.product_id = oi.active_substitute_product_id
         WHERE oi.order_id = %s ORDER BY oi.id
     """, (order_id,))
     return cur.fetchall()
@@ -141,43 +143,58 @@ def current_item(cur, employee_id, order_id, line_id):
         raise PickConflict("This is not the next item. Refresh the picking screen.")
     return current
 
-def candidates_for(cur, current):
+MAX_SUBSTITUTES = 3
+
+def next_substitute(cur, current, destination, attempted):
+    # The original is counted as one attempted product, not a substitute.
+    if len(attempted) > MAX_SUBSTITUTES:
+        return None
     cur.execute(f"""
         SELECT {PRODUCT_FIELDS}
         FROM public.simulated_grocery_products p
         WHERE p.category = %s AND p.storage_type = %s AND p.product_id <> %s
     """, (current["category"], current["storage_type"], current["product_id"]))
-    return rank_substitutes(current, cur.fetchall())
+    ranked = rank_substitutes(current, cur.fetchall(), limit=1,
+                              current_node=destination, excluded_ids=attempted)
+    return ranked[0] if ranked else None
 
-def substitutes(employee_id, order_id, line_id):
+def resolve(employee_id, order_id, line_id, action, displayed_product_id):
     with connect() as conn:
         with conn.cursor() as cur:
             current = current_item(cur, employee_id, order_id, line_id)
-            return candidates_for(cur, current)
-
-def resolve(employee_id, order_id, line_id, action, substitute_product_id=None):
-    with connect() as conn:
-        with conn.cursor() as cur:
-            current = current_item(cur, employee_id, order_id, line_id)
-            if action not in ("PICKED", "UNAVAILABLE", "SUBSTITUTED"):
+            target = current.get("active_substitute") or current
+            if action not in ("PICKED", "UNAVAILABLE"):
                 raise PickConflict("Invalid item outcome.")
-            destination = node_for(current)
-            if action == "SUBSTITUTED":
-                replacement = next((p for p in candidates_for(cur, current)
-                                    if p["product_id"] == substitute_product_id), None)
-                if replacement is None:
-                    raise PickConflict("Choose a current suggested substitute.")
-                destination = node_for(replacement)
-            elif substitute_product_id is not None:
-                raise PickConflict("A substitute is only valid for a substituted item.")
+            if target["product_id"] != displayed_product_id:
+                raise PickConflict("The displayed product changed. Refresh before confirming.")
+            destination = node_for(target)
+            attempted = list(current.get("attempted_product_ids") or [])
+            replacement = None
+            substituted_id = None
+            if action == "UNAVAILABLE":
+                attempted.append(target["product_id"])
+                replacement = next_substitute(cur, current, destination, attempted)
+                outcome = "PENDING" if replacement else "UNAVAILABLE"
+            elif current.get("active_substitute"):
+                outcome = "SUBSTITUTED"
+                substituted_id = target["product_id"]
+            else:
+                outcome = "PICKED"
+
+            # A failed product is remembered, even when the employee reloads.
+            # Only the server may assign the next substitute.
             cur.execute("""
                 UPDATE public.order_items
-                SET pick_status = %s, substitute_product_id = %s, resolved_at = CURRENT_TIMESTAMP
+                SET pick_status = %s, substitute_product_id = %s,
+                    active_substitute_product_id = %s, attempted_product_ids = %s,
+                    resolved_at = CASE WHEN %s = 'PENDING' THEN NULL ELSE CURRENT_TIMESTAMP END
                 WHERE id = %s AND order_id = %s AND pick_status = 'PENDING'
                 RETURNING id
-            """, (action, substitute_product_id, line_id, order_id))
+            """, (outcome, substituted_id, replacement["product_id"] if replacement else None,
+                  attempted, outcome, line_id, order_id))
             if not cur.fetchone():
                 raise PickConflict("This item has already been resolved.")
             cur.execute("UPDATE public.orders SET picking_current_node = %s WHERE id = %s",
                         (destination, order_id))
-    return {"line_id": line_id, "pick_status": action, "current_node": destination}
+    return {"line_id": line_id, "pick_status": outcome, "current_node": destination,
+            "next_substitute_product_id": replacement["product_id"] if replacement else None}

@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from fastapi.testclient import TestClient
 from . import db
 from .main import app
@@ -55,29 +55,73 @@ class RouteTests(unittest.TestCase):
             conn = FakeConnection(responses)
             with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[product(1, "B1")]):
                 with self.assertRaises(db.PickConflict):
-                    db.resolve(1, 1, 2, "PICKED")
+                    db.resolve(1, 1, 2, "PICKED", 2)
             self.assertTrue(conn.rolled_back)
 
     def test_resolve_updates_position_in_same_transaction(self):
         conn = FakeConnection([{"picking_current_node": START_NODE}, {"id": 3}])
         with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[product(3, "B2")]):
-            self.assertEqual(db.resolve(1, 1, 3, "PICKED")["current_node"], "B2-1")
+            self.assertEqual(db.resolve(1, 1, 3, "PICKED", 3)["current_node"], "B2-1")
         self.assertTrue(conn.committed)
         self.assertEqual(conn.cur.queries[-1][1], ("B2-1", 1))
 
     def test_substitute_updates_correct_position_and_keeps_original(self):
         conn = FakeConnection([{"picking_current_node": START_NODE}, {"id": 3}])
-        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[product(3, "B2")]), patch.object(db, "candidates_for", return_value=[product(7, "B4")]):
-            self.assertEqual(db.resolve(1, 1, 3, "SUBSTITUTED", 7)["current_node"], "B4-1")
-        self.assertEqual(conn.cur.queries[-2][1], ("SUBSTITUTED", 7, 3, 1))
+        line = product(3, "B2", active_substitute=product(7, "B4"), attempted_product_ids=[3])
+        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[line]):
+            self.assertEqual(db.resolve(1, 1, 3, "PICKED", 7)["current_node"], "B4-1")
+        self.assertEqual(conn.cur.queries[-2][1], ("SUBSTITUTED", 7, None, [3], "SUBSTITUTED", 3, 1))
         self.assertNotIn("SET product_id", conn.cur.queries[-2][0])
 
-    def test_invalid_substitute_rejected(self):
+    def test_stale_displayed_product_rejected(self):
         conn = FakeConnection([{"picking_current_node": START_NODE}])
-        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[product(3, "B2")]), patch.object(db, "candidates_for", return_value=[]):
+        line = product(3, "B2", active_substitute=product(7, "B4"), attempted_product_ids=[3])
+        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[line]):
             with self.assertRaises(db.PickConflict):
-                db.resolve(1, 1, 3, "SUBSTITUTED", 100)
+                db.resolve(1, 1, 3, "UNAVAILABLE", 3)
         self.assertTrue(conn.rolled_back)
+        self.assertFalse(any(q.startswith("UPDATE") for q,p in conn.cur.queries))
+
+    def test_unavailable_persists_automatically_selected_substitute(self):
+        conn = FakeConnection([{"picking_current_node": START_NODE}, {"id": 3}])
+        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[product(3, "B2")]), patch.object(db, "next_substitute", return_value=product(7, "B4")) as choose:
+            result = db.resolve(1, 1, 3, "UNAVAILABLE", 3)
+            self.assertEqual(result["pick_status"], "PENDING")
+            self.assertEqual(result["next_substitute_product_id"], 7)
+            self.assertEqual(choose.call_args.args[2:], ("B2-1", [3]))
+        self.assertEqual(conn.cur.queries[-2][1], ("PENDING", None, 7, [3], "PENDING", 3, 1))
+        self.assertEqual(conn.cur.queries[-1][1], ("B2-1", 1))
+
+    def test_active_substitute_pins_line_after_reloading(self):
+        line = product(3, "B2", active_substitute=product(7, "B4"), attempted_product_ids=[3])
+        result = select_next([line, product(1, "B1")], "B1-1")
+        self.assertEqual(result["line_id"], 3)
+        self.assertEqual(result["active_substitute"]["product_id"], 7)
+        self.assertEqual(result["route_nodes"][-1], "B4-1")
+
+    def test_retry_uses_original_and_excludes_failed_products(self):
+        original = product(3, "B2", active_substitute=product(7, "B4"), attempted_product_ids=[3])
+        cur = Mock()
+        cur.fetchall.return_value = [product(7, "B4"), product(9, "B5"), product(8, "B4")]
+        self.assertEqual(db.next_substitute(cur, original, "B4-1", [3,7])["product_id"], 8)
+        cur.reset_mock()
+        self.assertIsNone(db.next_substitute(cur, original, "B4-1", [3,7,8,9]))
+        cur.execute.assert_not_called()
+
+    def test_exhausted_substitutes_marks_original_unavailable(self):
+        conn = FakeConnection([{"picking_current_node": START_NODE}, {"id": 3}])
+        line = product(3, "B2", active_substitute=product(9, "B5"), attempted_product_ids=[3,7,8])
+        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[line]):
+            result = db.resolve(1, 1, 3, "UNAVAILABLE", 9)
+            self.assertEqual(result["pick_status"], "UNAVAILABLE")
+        self.assertEqual(conn.cur.queries[-2][1], ("UNAVAILABLE", None, None, [3,7,8,9], "UNAVAILABLE", 3, 1))
+        self.assertEqual(conn.cur.queries[-1][1], ("B5-1", 1))
+
+    def test_missing_first_product_without_candidates(self):
+        conn = FakeConnection([{"picking_current_node": START_NODE}, {"id": 3}])
+        with patch.object(db, "connect", return_value=conn), patch.object(db, "load_lines", return_value=[product(3, "B2")]), patch.object(db, "next_substitute", return_value=None):
+            self.assertEqual(db.resolve(1, 1, 3, "UNAVAILABLE", 3)["pick_status"], "UNAVAILABLE")
+        self.assertTrue(conn.committed)
 
     def test_finish_guards_pending_items(self):
         conn = FakeConnection([None])
@@ -89,10 +133,13 @@ class RouteTests(unittest.TestCase):
     def test_api_auth_and_validation(self):
         client = TestClient(app)
         path = "/api/employee/orders/1/items/2/resolve"
-        self.assertEqual(client.post(path, json={"action": "PICKED"}).status_code, 401)
+        self.assertEqual(client.post(path, json={"action": "PICKED", "displayed_product_id": 2}).status_code, 401)
         with patch.object(db, "find_employee", return_value={"id": 1, "username": "employee1", "password": hash_password("demo")}):
             client.post("/api/employee/login", json={"username": "employee1", "password": "demo"})
-        self.assertEqual(client.post(path, json={"action": "SKIP"}).status_code, 422)
+        self.assertEqual(client.post(path, json={"action": "SKIP", "displayed_product_id": 2}).status_code, 422)
+        self.assertEqual(client.post(path, json={"action": "SUBSTITUTED", "displayed_product_id": 2}).status_code, 422)
+        self.assertEqual(client.post(path, json={"action": "PICKED", "displayed_product_id": 2, "substitute_product_id": 100}).status_code, 422)
         with patch.object(db, "resolve", return_value={"pick_status": "PICKED"}) as resolve:
-            self.assertEqual(client.post(path, json={"action": "PICKED"}).status_code, 200)
-            resolve.assert_called_once_with(1, 1, 2, "PICKED", None)
+            self.assertEqual(client.post(path, json={"action": "PICKED", "displayed_product_id": 2}).status_code, 200)
+            resolve.assert_called_once_with(1, 1, 2, "PICKED", 2)
+

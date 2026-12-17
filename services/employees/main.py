@@ -92,14 +92,11 @@ from typing import Literal
 
 class ItemResolution(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["PICKED", "SUBSTITUTED", "UNAVAILABLE"]
-    substitute_product_id: int | None = Field(default=None, gt=0)
-
-@app.get("/api/employee/orders/{order_id}/items/{line_id}/substitutes")
-def get_substitutes(order_id: int, line_id: int, employee=Depends(employee_session)):
-    return database_action(db.substitutes, employee["id"], order_id, line_id)
+    action: Literal["PICKED", "UNAVAILABLE"]
+    displayed_product_id: int = Field(gt=0)
 
 @app.post("/api/employee/orders/{order_id}/items/{line_id}/resolve")
 def resolve_item(order_id: int, line_id: int, data: ItemResolution, employee=Depends(employee_session)):
     return database_action(db.resolve, employee["id"], order_id, line_id,
-                           data.action, data.substitute_product_id)
+                           data.action, data.displayed_product_id)
+
