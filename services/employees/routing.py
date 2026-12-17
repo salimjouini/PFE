@@ -69,11 +69,12 @@ def select_next(items, current_node=START_NODE):
     distances, previous = dijkstra(current_node)
     # A replacement belongs to the same unresolved line. Finish trying that
     # line before nearest-neighbour may choose a different one.
-    active = next((p for p in pending if p.get("active_substitute")), None)
+    active = next((p for p in pending if (p.get("active_substitute") or p.get("picked_units", 0) > 0)), None)
     item = active or min(pending, key=lambda p: (
         STORAGE_PRIORITY[p["storage_type"]], distances[node_for(p)], p["line_id"]))
     target = item.get("active_substitute") or item
-    return {**item, **route_to(current_node, node_for(target), distances, previous)}
+    return {**item, "remaining_quantity": item["quantity"] - item.get("picked_units", 0),
+            **route_to(current_node, node_for(target), distances, previous)}
 
 
 def token_set(name):
@@ -101,4 +102,5 @@ def rank_substitutes(original, candidates, limit=3, current_node=None, excluded_
         matches.append(((-similarity, route["distance_m"], candidate["product_id"]),
                         {**candidate, **route, "quantity": original["quantity"]}))
     return [product for _, product in sorted(matches, key=lambda pair: pair[0])[:limit]]
+
 

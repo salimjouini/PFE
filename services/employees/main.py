@@ -94,9 +94,16 @@ class ItemResolution(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["PICKED", "UNAVAILABLE"]
     displayed_product_id: int = Field(gt=0)
+    expected_remaining: int = Field(gt=0)
+    picked_quantity: int | None = Field(default=None, gt=0)
 
 @app.post("/api/employee/orders/{order_id}/items/{line_id}/resolve")
 def resolve_item(order_id: int, line_id: int, data: ItemResolution, employee=Depends(employee_session)):
     return database_action(db.resolve, employee["id"], order_id, line_id,
-                           data.action, data.displayed_product_id)
+                           data.action, data.displayed_product_id, data.picked_quantity, data.expected_remaining)
 
+
+
+@app.get("/api/employee/performance")
+def get_performance(employee=Depends(employee_session)):
+    return database_action(db.performance, employee["id"])
