@@ -16,3 +16,10 @@ test('cart stock, cents totals and order payload',()=>{
  assert.deepEqual(orderPayload(lines,{name:'Test'}).items,[{product_id:'1',quantity:2}]);
  cart=changeCart(cart,p[0],-2);assert.deepEqual(cart,{});
 });
+
+
+test('preserves demo-price marker from products API',()=>{
+ const [p]=normalizeProducts([{id:1,name:'Bread',category:'Bakery',price:3.49,price_is_simulated:true}]);
+ assert.equal(p.priceCents,349);
+ assert.equal(p.priceIsSimulated,true);
+});
