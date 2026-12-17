@@ -22,6 +22,7 @@ function App(){
  const [cart,setCart]=useState({});
  const [view,setView]=useState('shop');
  const [customer,setCustomer]=useState({name:'',email:''});
+ const [pickupTime,setPickupTime]=useState('');
  const [submitting,setSubmitting]=useState(false);
  const [orderError,setOrderError]=useState('');
  const [confirmation,setConfirmation]=useState('');
@@ -39,7 +40,7 @@ function App(){
  function reset(){shop();setSort('default');}
  async function submit(e){
   e.preventDefault();setSubmitting(true);setOrderError('');
-  try{const result=await placeOrder(orderPayload(lines,customer));setConfirmation(String(result.order_id??result.id??'Order received'));setCart({});setCustomer({name:'',email:''});setView('confirmation');}
+  try{const result=await placeOrder(orderPayload(lines,customer,pickupTime));setConfirmation('Order #'+result.order_id+' · '+result.status+' · Subtotal '+CAD.format(result.subtotal));setPickupTime('');setCart({});setCustomer({name:'',email:''});setView('confirmation');}
   catch(e){setOrderError(e.message);}
   finally{setSubmitting(false);}
  }
@@ -62,8 +63,8 @@ function App(){
      {pages>1&&<div className="pagination"><button disabled={current===1} onClick={()=>setPage(current-1)}>Previous</button><span>Page {current} / {pages}</span><button disabled={current===pages} onClick={()=>setPage(current+1)}>Next</button></div>}
     </section>
    </>}
-   {view==='cart'&&<section className="cart-page"><button className="back" onClick={()=>setView('shop')}>← Continue shopping</button><h1>Shopping cart</h1>{!lines.length?<div className="empty"><h3>Your cart is empty</h3><button className="primary" onClick={()=>shop()}>Shop groceries</button></div>:<div className="cart-layout"><div className="cart-list">{lines.map(p=><div className="cart-line" key={p.id}><ProductPhoto product={p}/><div className="line-name"><strong>{p.name}</strong><p>{money(p.priceCents)}</p><button className="back" onClick={()=>adjust(p,-p.quantity)}>Remove</button></div>{quantity(p)}<strong>{money(p.quantity*p.priceCents)}</strong></div>)}</div><aside className="summary"><h2>Order summary</h2><div><span>Subtotal ({units} items)</span><strong>{money(total)}</strong></div><p>Taxes and pickup details will be confirmed at checkout.</p><button className="primary" onClick={()=>setView('checkout')}>Checkout →</button></aside></div>}</section>}
-   {view==='checkout'&&<section className="checkout"><button className="back" onClick={()=>setView('cart')}>← Back to cart</button><h1>Checkout</h1><form onSubmit={submit}><h2>Contact information</h2><label>Full name<input value={customer.name} onChange={e=>setCustomer({...customer,name:e.target.value})} required/></label><label>Email<input type="email" value={customer.email} onChange={e=>setCustomer({...customer,email:e.target.value})} required/></label><div className="checkout-total"><span>Estimated subtotal</span><strong>{money(total)}</strong></div>{!checkoutAvailable&&<p className="status">Online ordering is not available yet.</p>}{orderError&&<p role="alert" className="status">{orderError}</p>}<button className="primary" disabled={!checkoutAvailable||!units||submitting}>{submitting?'Placing order…':'Place order'}</button></form></section>}
+   {view==='cart'&&<section className="cart-page"><button className="back" onClick={()=>setView('shop')}>← Continue shopping</button><h1>Shopping cart</h1>{!lines.length?<div className="empty"><h3>Your cart is empty</h3><button className="primary" onClick={()=>shop()}>Shop groceries</button></div>:<div className="cart-layout"><div className="cart-list">{lines.map(p=><div className="cart-line" key={p.id}><ProductPhoto product={p}/><div className="line-name"><strong>{p.name}</strong><p>{money(p.priceCents)}</p><button className="back" onClick={()=>adjust(p,-p.quantity)}>Remove</button></div>{quantity(p)}<strong>{money(p.quantity*p.priceCents)}</strong></div>)}</div><aside className="summary"><h2>Order summary</h2><div><span>Subtotal ({units} items)</span><strong>{money(total)}</strong></div><p>Demo order subtotal. No online payment is collected.</p><button className="primary" onClick={()=>setView('checkout')}>Checkout →</button></aside></div>}</section>}
+   {view==='checkout'&&<section className="checkout"><button className="back" onClick={()=>setView('cart')}>← Back to cart</button><h1>Checkout</h1><form onSubmit={submit}><h2>Contact information</h2><label>Full name<input value={customer.name} onChange={e=>setCustomer({...customer,name:e.target.value})} required/></label><label>Email<input type="email" value={customer.email} onChange={e=>setCustomer({...customer,email:e.target.value})} required/></label><label>Pickup date and time (optional)<input type="datetime-local" value={pickupTime} onChange={e=>setPickupTime(e.target.value)}/></label><div className="checkout-total"><span>Estimated subtotal</span><strong>{money(total)}</strong></div><p className="status">Prototype checkout — no payment will be collected.</p>{orderError&&<p role="alert" className="status">{orderError}</p>}<button className="primary" disabled={!checkoutAvailable||!units||submitting}>{submitting?'Placing order…':'Place order'}</button></form></section>}
    {view==='confirmation'&&<section className="empty"><h1>Thank you for your order!</h1><p>{confirmation}</p><button className="primary" onClick={()=>shop()}>Continue shopping</button></section>}
   </main>
   <footer><strong>SmartPick Market</strong><span>Grocery shopping</span></footer>

@@ -23,3 +23,11 @@ test('preserves demo-price marker from products API',()=>{
  assert.equal(p.priceCents,349);
  assert.equal(p.priceIsSimulated,true);
 });
+
+
+test('checkout includes optional timezone-aware pickup time',()=>{
+ const p=normalizeProducts([{id:1,name:'Test',price:4.5}]);
+ const order=orderPayload(cartLines(p,{1:2}),{name:'Test',email:'test@example.com'},'2030-01-01T12:00:00Z');
+ assert.equal(order.pickup_time,'2030-01-01T12:00:00.000Z');
+ assert.deepEqual(order.items,[{product_id:'1',quantity:2}]);
+});
