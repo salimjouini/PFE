@@ -29,4 +29,8 @@ export function cartLines(products,cart) {
  return products.flatMap(p=>cart[p.id]>0?[{...p,quantity:Math.min(cart[p.id],p.stock??999)}]:[]).filter(p=>p.quantity>0);
 }
 export function cartTotal(lines) { return lines.reduce((sum,p)=>sum+p.quantity*p.priceCents,0); }
-export function orderPayload(lines, customer) { return {customer,items:lines.map(p=>({product_id:p.id,quantity:p.quantity}))}; }
+export function orderPayload(lines, customer, pickupTime='') {
+ const order={customer,items:lines.map(p=>({product_id:p.id,quantity:p.quantity}))};
+ if(pickupTime) order.pickup_time=new Date(pickupTime).toISOString();
+ return order;
+}
