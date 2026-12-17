@@ -1,0 +1,1 @@
+"""SmartPick products microservice."""

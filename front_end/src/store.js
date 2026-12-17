@@ -8,7 +8,7 @@ export function normalizeProducts(input) {
   const name=p.name??p.product_name;
   const price=Number(p.price);
   if(id==null||!name||p.price==null||p.price===''||!Number.isFinite(price)||price<0)return [];
-  return [{id:String(id),name:String(name),priceCents:Math.round(price*100),category:String(p.category||'Other'),description:String(p.description||''),image_url:p.image_url||null,stock:p.stock_quantity==null?null:Math.max(0,Math.floor(Number(p.stock_quantity)||0))}];
+  return [{id:String(id),name:String(name),priceCents:Math.round(price*100),priceIsSimulated:p.price_is_simulated===true,category:String(p.category||'Other'),description:String(p.description||''),image_url:p.image_url||null,stock:p.stock_quantity==null?null:Math.max(0,Math.floor(Number(p.stock_quantity)||0))}];
  });
 }
 
